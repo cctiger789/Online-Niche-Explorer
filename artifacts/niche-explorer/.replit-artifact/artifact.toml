@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Online Niche Explorer"
+version = "1.0.0"
+id = "artifacts/niche-explorer"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21025
+
+[services.development]
+run = "pnpm --filter @workspace/niche-explorer run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/niche-explorer", "run", "build" ]
+publicDir = "artifacts/niche-explorer/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21025"
+BASE_PATH = "/"
