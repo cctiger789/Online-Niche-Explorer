@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, CheckCircle2, RotateCcw } from "lucide-react";
+import { ArrowRight, CheckCircle2, RotateCcw, Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { generateLaunchPlanPDF } from "@/lib/generate-pdf";
 
 const QUIZ_QUESTIONS = [
   {
@@ -70,6 +71,7 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [isComplete, setIsComplete] = useState(false);
   const [recommendedNiches, setRecommendedNiches] = useState<Array<{niche: typeof NICHES[0], matchScore: number}>>([]);
+  const [isExporting, setIsExporting] = useState(false);
 
   const handleAnswer = (questionId: string, value: string) => {
     const newAnswers = { ...answers, [questionId]: value };
@@ -150,6 +152,17 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
     setCurrentStep(0);
     setIsComplete(false);
     setRecommendedNiches([]);
+  };
+
+  const handleExportPDF = async () => {
+    if (!recommendedNiches.length) return;
+    setIsExporting(true);
+    try {
+      const top = recommendedNiches[0];
+      generateLaunchPlanPDF(top.niche, top.matchScore);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -284,7 +297,24 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
             ))}
           </div>
 
-          <div className="flex justify-center pt-8">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-8">
+            <Button
+              onClick={handleExportPDF}
+              disabled={isExporting}
+              className="font-mono text-xs tracking-wide min-w-[200px]"
+              data-testid="btn-export-pdf"
+            >
+              {isExporting ? (
+                <>
+                  <span className="mr-2 h-4 w-4 inline-block rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground animate-spin" />
+                  GENERATING PDF...
+                </>
+              ) : (
+                <>
+                  <Download className="mr-2 h-4 w-4" /> EXPORT LAUNCH PLAN PDF
+                </>
+              )}
+            </Button>
             <Button variant="ghost" onClick={restart} className="text-muted-foreground hover:text-foreground font-mono text-xs" data-testid="btn-restart">
               <RotateCcw className="mr-2 h-4 w-4" /> RECALCULATE
             </Button>
