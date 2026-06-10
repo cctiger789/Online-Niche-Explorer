@@ -4,8 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from "recharts";
-import { Check, ChevronsUpDown, TrendingUp, X } from "lucide-react";
+import { Check, ChevronsUpDown, TrendingUp, X, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { generateComparisonPDF } from "@/lib/generate-pdf";
 import {
   Command,
   CommandEmpty,
@@ -25,6 +26,7 @@ const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"];
 export function CompareTab() {
   const [selectedIds, setSelectedIds] = useState<number[]>([1, 2]); // Default first two
   const [open, setOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const selectedNiches = NICHES.filter(n => selectedIds.includes(n.id));
 
@@ -40,6 +42,16 @@ export function CompareTab() {
 
   const removeNiche = (id: number) => {
     setSelectedIds(selectedIds.filter(i => i !== id));
+  };
+
+  const handleExportComparison = () => {
+    if (selectedNiches.length < 2) return;
+    setIsExporting(true);
+    try {
+      generateComparisonPDF(selectedNiches);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const chartData = SCORE_DIMENSIONS.map(dim => {
@@ -60,7 +72,7 @@ export function CompareTab() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {selectedNiches.map((niche, idx) => (
             <Badge key={niche.id} variant="secondary" className="flex items-center gap-1 font-mono text-xs px-2 py-1 bg-muted border-border" data-testid={`badge-selected-${niche.id}`}>
               <div className="w-2 h-2 rounded-full" style={{ backgroundColor: COLORS[idx] }} />
@@ -121,6 +133,27 @@ export function CompareTab() {
               </Command>
             </PopoverContent>
           </Popover>
+
+          {selectedNiches.length >= 2 && (
+            <Button
+              onClick={handleExportComparison}
+              disabled={isExporting}
+              size="sm"
+              className="font-mono text-xs tracking-wide"
+              data-testid="btn-export-comparison"
+            >
+              {isExporting ? (
+                <>
+                  <span className="mr-2 h-3 w-3 inline-block rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground animate-spin" />
+                  EXPORTING...
+                </>
+              ) : (
+                <>
+                  <Download className="mr-2 h-3.5 w-3.5" /> EXPORT REPORT
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
 

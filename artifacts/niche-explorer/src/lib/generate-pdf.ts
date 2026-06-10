@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import type { NicheData } from "./data";
+import { SCORE_DIMENSIONS } from "./data";
 
 const DARK_BG = [13, 17, 23] as const;
 const DARK_CARD = [22, 27, 34] as const;
@@ -412,4 +413,393 @@ export function generateLaunchPlanPDF(niche: NicheData, matchScore: number) {
 
   const fileName = `${niche.name.replace(/[^a-z0-9]/gi, "-").toLowerCase()}-launch-plan.pdf`;
   doc.save(fileName);
+}
+
+// ─── COMPARISON PDF ────────────────────────────────────────────────────────
+
+const NICHE_COLORS: readonly (readonly [number, number, number])[] = [
+  [59, 130, 246],   // blue
+  [16, 185, 129],   // green
+  [245, 158, 11],   // amber
+];
+
+function drawPageBg(doc: jsPDF) {
+  const pw = doc.internal.pageSize.getWidth();
+  const ph = doc.internal.pageSize.getHeight();
+  setFill(doc, DARK_BG);
+  doc.rect(0, 0, pw, ph, "F");
+}
+
+export function generateComparisonPDF(niches: NicheData[]) {
+  if (niches.length < 2) return;
+
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+
+  drawPageBg(doc);
+
+  let y = margin;
+
+  // ── HEADER BAR ──────────────────────────────────────────────────────────
+  setFill(doc, DARK_CARD);
+  doc.rect(0, 0, pageW, 42, "F");
+  setFill(doc, [30, 40, 55]);
+  doc.rect(0, 42, pageW, 0.7, "F");
+
+  // Title
+  setTextColor(doc, TEXT_PRIMARY);
+  doc.setFontSize(17);
+  doc.setFont("helvetica", "bold");
+  doc.text("Head-to-Head Comparison", margin, 20);
+
+  setTextColor(doc, TEXT_MUTED);
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "normal");
+  const subtitle = niches.map(n => n.name).join("  vs  ");
+  doc.text(subtitle, margin, 29);
+
+  // Date top-right
+  const dateStr = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  doc.text(`Generated ${dateStr}`, pageW - margin, 10, { align: "right" });
+  doc.text("Online Niche Explorer", pageW - margin, 16, { align: "right" });
+
+  // Color legend chips
+  niches.forEach((niche, i) => {
+    const chipX = margin + i * 62;
+    const chipY = 32;
+    const col = NICHE_COLORS[i];
+    setFill(doc, col);
+    doc.roundedRect(chipX, chipY, 3, 6, 0.5, 0.5, "F");
+    setTextColor(doc, TEXT_PRIMARY);
+    doc.setFontSize(7);
+    doc.setFont("helvetica", "bold");
+    doc.text(niche.name, chipX + 5, chipY + 4.5);
+  });
+
+  y = 52;
+
+  // ── WINNER BANNER ───────────────────────────────────────────────────────
+  const winner = [...niches].sort((a, b) => b.total - a.total)[0];
+  const winnerIdx = niches.findIndex(n => n.id === winner.id);
+  const winnerColor = NICHE_COLORS[winnerIdx] ?? PRIMARY;
+
+  setFill(doc, [15, 22, 35]);
+  setDraw(doc, winnerColor);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, y, contentW, 18, 2, 2, "FD");
+  // left accent bar
+  setFill(doc, winnerColor);
+  doc.roundedRect(margin, y, 3, 18, 1, 1, "F");
+
+  setTextColor(doc, winnerColor);
+  doc.setFontSize(6.5);
+  doc.setFont("helvetica", "bold");
+  doc.text("RECOMMENDED PICK", margin + 8, y + 6);
+  setTextColor(doc, TEXT_PRIMARY);
+  doc.setFontSize(10);
+  doc.setFont("helvetica", "bold");
+  doc.text(winner.name, margin + 8, y + 14);
+
+  const rationale = `Highest overall score (${winner.total}/90) · ${winner.incomeRange} · ${winner.launchDays}d to launch · ${winner.startupCost} startup`;
+  setTextColor(doc, TEXT_MUTED);
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "normal");
+  doc.text(rationale, margin + 80, y + 11, { maxWidth: contentW - 90 });
+
+  y += 24;
+
+  // ── KEY STATS TABLE ─────────────────────────────────────────────────────
+  const statLabels = ["Overall Score", "Income (Mo 3+)", "Startup Cost", "Launch Days"];
+  const statValues = (n: NicheData) => [`${n.total}/90`, n.incomeRange, n.startupCost, `${n.launchDays}d`];
+
+  const colW = contentW / (niches.length + 1);
+
+  // Header row
+  setFill(doc, DARK_CARD);
+  doc.roundedRect(margin, y, contentW, 8, 1, 1, "F");
+  setTextColor(doc, TEXT_MUTED);
+  doc.setFontSize(6);
+  doc.setFont("helvetica", "bold");
+  doc.text("METRIC", margin + 4, y + 5.2);
+  niches.forEach((niche, i) => {
+    const col = NICHE_COLORS[i];
+    setTextColor(doc, col);
+    doc.text(niche.name.toUpperCase(), margin + colW * (i + 1) + 4, y + 5.2);
+  });
+  y += 9;
+
+  statLabels.forEach((label, rowIdx) => {
+    const rowH = 9;
+    setFill(doc, rowIdx % 2 === 0 ? DARK_BG : DARK_CARD);
+    doc.rect(margin, y, contentW, rowH, "F");
+    setDraw(doc, BORDER);
+    doc.setLineWidth(0.2);
+    doc.line(margin, y + rowH, margin + contentW, y + rowH);
+
+    setTextColor(doc, TEXT_MUTED);
+    doc.setFontSize(7);
+    doc.setFont("helvetica", "normal");
+    doc.text(label, margin + 4, y + 6);
+
+    niches.forEach((niche, i) => {
+      const val = statValues(niche)[rowIdx];
+      const isWinner = niche.id === winner.id;
+      setTextColor(doc, isWinner ? NICHE_COLORS[i] : TEXT_PRIMARY);
+      doc.setFont("helvetica", isWinner ? "bold" : "normal");
+      doc.text(val, margin + colW * (i + 1) + 4, y + 6);
+    });
+    y += rowH;
+  });
+
+  y += 6;
+
+  // ── SCORE BREAKDOWN TABLE ───────────────────────────────────────────────
+  setFill(doc, DARK_CARD);
+  doc.roundedRect(margin, y - 2, contentW, 8, 1, 1, "F");
+  setTextColor(doc, TEXT_MUTED);
+  doc.setFontSize(6);
+  doc.setFont("helvetica", "bold");
+  doc.text("SCORE BREAKDOWN  (out of 10)", margin + 4, y + 3.8);
+  niches.forEach((niche, i) => {
+    const col = NICHE_COLORS[i];
+    setTextColor(doc, col);
+    doc.text(niche.name.toUpperCase(), margin + colW * (i + 1) + 4, y + 3.8);
+  });
+  y += 8;
+
+  SCORE_DIMENSIONS.forEach((dim, rowIdx) => {
+    const rowH = 8.5;
+    setFill(doc, rowIdx % 2 === 0 ? DARK_BG : DARK_CARD);
+    doc.rect(margin, y, contentW, rowH, "F");
+    setDraw(doc, BORDER);
+    doc.setLineWidth(0.15);
+    doc.line(margin, y + rowH, margin + contentW, y + rowH);
+
+    setTextColor(doc, TEXT_MUTED);
+    doc.setFontSize(7);
+    doc.setFont("helvetica", "normal");
+    doc.text(dim.label, margin + 4, y + 5.8);
+
+    // Find best score for this dimension
+    const dimScores = niches.map(n => n.scores[dim.key as keyof typeof n.scores]);
+    const maxScore = Math.max(...dimScores);
+
+    niches.forEach((niche, i) => {
+      const score = niche.scores[dim.key as keyof typeof niche.scores];
+      const isTop = score === maxScore;
+      const col = NICHE_COLORS[i];
+
+      // Mini score bar
+      const barX = margin + colW * (i + 1) + 4;
+      const barY = y + 3;
+      const barMaxW = colW - 12;
+      const barW = (score / 10) * barMaxW;
+
+      setFill(doc, isTop ? col : [35, 42, 52]);
+      doc.roundedRect(barX, barY, barMaxW, 2.5, 0.5, 0.5, "F");
+      setFill(doc, col);
+      doc.roundedRect(barX, barY, barW, 2.5, 0.5, 0.5, "F");
+
+      setTextColor(doc, isTop ? col : TEXT_PRIMARY);
+      doc.setFontSize(7.5);
+      doc.setFont("helvetica", isTop ? "bold" : "normal");
+      doc.text(`${score}`, barX + barMaxW + 2, y + 5.8);
+
+      if (isTop) {
+        setFill(doc, col);
+        doc.circle(barX + barMaxW + 8.5, y + 3.8, 1, "F");
+      }
+    });
+    y += rowH;
+  });
+
+  y += 8;
+
+  // ── PAGE BREAK CHECK ────────────────────────────────────────────────────
+  if (y > pageH - 60) {
+    doc.addPage();
+    drawPageBg(doc);
+    y = margin + 8;
+  }
+
+  // ── STRENGTHS & WEAKNESSES ──────────────────────────────────────────────
+  y = sectionHeader(doc, "Strengths & Weaknesses", y, pageW, margin);
+  y += 4;
+
+  const swColW = (contentW - (niches.length - 1) * 4) / niches.length;
+
+  // Find max height for both blocks across niches
+  niches.forEach((niche, i) => {
+    const x = margin + i * (swColW + 4);
+    const col = NICHE_COLORS[i];
+
+    // Niche name chip
+    setFill(doc, [col[0] * 0.15, col[1] * 0.15, col[2] * 0.15]);
+    doc.roundedRect(x, y, swColW, 7, 1.5, 1.5, "F");
+    setFill(doc, col);
+    doc.roundedRect(x, y, 2.5, 7, 1, 1, "F");
+    setTextColor(doc, col);
+    doc.setFontSize(6.5);
+    doc.setFont("helvetica", "bold");
+    // Truncate niche name if too long
+    const nameLines = doc.splitTextToSize(niche.name, swColW - 10);
+    doc.text(nameLines[0], x + 6, y + 4.8);
+  });
+  y += 10;
+
+  // Strengths
+  const strengthHeights = niches.map(n => {
+    const lines = doc.splitTextToSize(n.strengths, swColW - 10);
+    return Math.max(18, lines.length * 4.5 + 12);
+  });
+  const maxStrH = Math.max(...strengthHeights);
+
+  niches.forEach((niche, i) => {
+    const x = margin + i * (swColW + 4);
+    const col = NICHE_COLORS[i];
+    setFill(doc, [Math.round(col[0] * 0.08), Math.round(col[1] * 0.18), Math.round(col[2] * 0.08)]);
+    setDraw(doc, [Math.round(col[0] * 0.3), Math.round(col[1] * 0.5), Math.round(col[2] * 0.3)]);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, swColW, maxStrH, 2, 2, "FD");
+
+    setTextColor(doc, GREEN);
+    doc.setFontSize(6);
+    doc.setFont("helvetica", "bold");
+    doc.text("STRENGTHS", x + 5, y + 6);
+
+    setTextColor(doc, TEXT_PRIMARY);
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "normal");
+    const lines = doc.splitTextToSize(niche.strengths, swColW - 10);
+    lines.forEach((ln: string, li: number) => doc.text(ln, x + 5, y + 12 + li * 4.5));
+  });
+  y += maxStrH + 4;
+
+  // Weaknesses
+  const weakHeights = niches.map(n => {
+    const lines = doc.splitTextToSize(n.weaknesses, swColW - 10);
+    return Math.max(18, lines.length * 4.5 + 12);
+  });
+  const maxWeakH = Math.max(...weakHeights);
+
+  niches.forEach((niche, i) => {
+    const x = margin + i * (swColW + 4);
+    doc.setLineWidth(0.3);
+    setFill(doc, [Math.round(35 * 0.8), Math.round(20 * 0.8), Math.round(15 * 0.8)]);
+    setDraw(doc, [70, 40, 30]);
+    doc.roundedRect(x, y, swColW, maxWeakH, 2, 2, "FD");
+
+    setTextColor(doc, YELLOW);
+    doc.setFontSize(6);
+    doc.setFont("helvetica", "bold");
+    doc.text("WEAKNESSES", x + 5, y + 6);
+
+    setTextColor(doc, TEXT_PRIMARY);
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "normal");
+    const lines = doc.splitTextToSize(niche.weaknesses, swColW - 10);
+    lines.forEach((ln: string, li: number) => doc.text(ln, x + 5, y + 12 + li * 4.5));
+  });
+  y += maxWeakH + 8;
+
+  // ── PAGE BREAK CHECK ────────────────────────────────────────────────────
+  if (y > pageH - 80) {
+    doc.addPage();
+    drawPageBg(doc);
+    y = margin + 8;
+  }
+
+  // ── PRICING COMPARISON ──────────────────────────────────────────────────
+  y = sectionHeader(doc, "Pricing Comparison", y, pageW, margin);
+  y += 4;
+
+  // For each niche, render their pricing tiers in their column
+  const maxTiers = Math.max(...niches.map(n => n.pricing.length));
+  niches.forEach((niche, i) => {
+    const x = margin + i * (swColW + 4);
+    const col = NICHE_COLORS[i];
+
+    niche.pricing.forEach((tier, ti) => {
+      const tierY = y + ti * 22;
+      setFill(doc, DARK_CARD);
+      setDraw(doc, BORDER);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(x, tierY, swColW, 20, 1.5, 1.5, "FD");
+
+      setFill(doc, col);
+      doc.roundedRect(x, tierY, 2.5, 20, 1, 1, "F");
+
+      setTextColor(doc, TEXT_MUTED);
+      doc.setFontSize(5.5);
+      doc.setFont("helvetica", "normal");
+      doc.text(tier.tier.toUpperCase(), x + 6, tierY + 6);
+
+      setTextColor(doc, col);
+      doc.setFontSize(9);
+      doc.setFont("helvetica", "bold");
+      doc.text(tier.price, x + 6, tierY + 13);
+
+      setTextColor(doc, TEXT_MUTED);
+      doc.setFontSize(6);
+      doc.setFont("helvetica", "normal");
+      const inclLines = doc.splitTextToSize(tier.includes, swColW - 12);
+      inclLines.slice(0, 1).forEach((ln: string) => doc.text(ln, x + 6, tierY + 18.5));
+    });
+  });
+
+  y += maxTiers * 22 + 8;
+
+  // ── PAGE BREAK CHECK ────────────────────────────────────────────────────
+  if (y > pageH - 60) {
+    doc.addPage();
+    drawPageBg(doc);
+    y = margin + 8;
+  }
+
+  // ── RECOMMENDED ANGLES ──────────────────────────────────────────────────
+  y = sectionHeader(doc, "Recommended Angle Per Niche", y, pageW, margin);
+  y += 4;
+
+  niches.forEach((niche, i) => {
+    const x = margin + i * (swColW + 4);
+    const col = NICHE_COLORS[i];
+    const angleLines = doc.splitTextToSize(niche.recommendedAngle, swColW - 12);
+    const angleH = Math.max(16, angleLines.length * 4.5 + 10);
+
+    setFill(doc, [12, 20, 35]);
+    setDraw(doc, col);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, swColW, angleH, 2, 2, "FD");
+    setFill(doc, col);
+    doc.rect(x, y, 2.5, angleH, "F");
+
+    setTextColor(doc, TEXT_PRIMARY);
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "italic");
+    angleLines.forEach((ln: string, li: number) => doc.text(ln, x + 7, y + 8 + li * 4.5));
+  });
+
+  // ── FOOTERS ─────────────────────────────────────────────────────────────
+  const totalPages = (doc.internal as unknown as { getNumberOfPages: () => number }).getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    setFill(doc, DARK_BG);
+    doc.rect(0, pageH - 11, pageW, 11, "F");
+    setFill(doc, BORDER);
+    doc.rect(0, pageH - 11, pageW, 0.4, "F");
+
+    setTextColor(doc, TEXT_MUTED);
+    doc.setFontSize(5.5);
+    doc.setFont("helvetica", "normal");
+    doc.text("Online Niche Explorer — Head-to-Head Comparison Report", margin, pageH - 4);
+    doc.text(`Page ${p} of ${totalPages}`, pageW - margin, pageH - 4, { align: "right" });
+    setTextColor(doc, [40, 50, 60]);
+    doc.text("Research-based niche intelligence for solo operators", pageW / 2, pageH - 4, { align: "center" });
+  }
+
+  const names = niches.map(n => n.name.replace(/[^a-z0-9]/gi, "-").toLowerCase()).join("-vs-");
+  doc.save(`${names}-comparison.pdf`);
 }
