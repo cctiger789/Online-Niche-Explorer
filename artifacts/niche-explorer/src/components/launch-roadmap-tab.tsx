@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { NICHES } from "@/lib/data";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, CheckCircle2, RotateCcw, Download } from "lucide-react";
+import { ArrowRight, CheckCircle2, RotateCcw, Download, Link, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { generateLaunchPlanPDF } from "@/lib/generate-pdf";
@@ -15,10 +15,10 @@ const QUIZ_QUESTIONS = [
     question: "What's your strongest skill?",
     options: [
       { label: "Writing", value: "writing" },
-      { label: "Video/Design", value: "video" },
-      { label: "Technical/Systems", value: "tech" },
-      { label: "Outreach/Sales", value: "sales" },
-      { label: "Research/Data", value: "research" },
+      { label: "Video / Design", value: "video" },
+      { label: "Technical / Systems", value: "tech" },
+      { label: "Outreach / Sales", value: "sales" },
+      { label: "Research / Data", value: "research" },
       { label: "Any of the above", value: "any" }
     ]
   },
@@ -62,6 +62,29 @@ const QUIZ_QUESTIONS = [
   }
 ];
 
+function encodeAnswers(answers: Record<string, string>): string {
+  try {
+    return btoa(JSON.stringify(answers));
+  } catch {
+    return "";
+  }
+}
+
+function decodeAnswers(encoded: string): Record<string, string> | null {
+  try {
+    return JSON.parse(atob(encoded));
+  } catch {
+    return null;
+  }
+}
+
+function readHashAnswers(): Record<string, string> | null {
+  if (typeof window === "undefined") return null;
+  const hash = window.location.hash.slice(1);
+  if (!hash.startsWith("quiz=")) return null;
+  return decodeAnswers(hash.slice(5));
+}
+
 interface LaunchRoadmapTabProps {
   onViewDeepDive: (id: number) => void;
 }
@@ -70,13 +93,22 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [isComplete, setIsComplete] = useState(false);
-  const [recommendedNiches, setRecommendedNiches] = useState<Array<{niche: typeof NICHES[0], matchScore: number}>>([]);
+  const [recommendedNiches, setRecommendedNiches] = useState<Array<{ niche: typeof NICHES[0]; matchScore: number }>>([]);
   const [isExporting, setIsExporting] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  // On mount, check if URL hash has pre-filled quiz answers
+  useEffect(() => {
+    const saved = readHashAnswers();
+    if (saved && Object.keys(saved).length === QUIZ_QUESTIONS.length) {
+      setAnswers(saved);
+      calculateResults(saved);
+    }
+  }, []);
 
   const handleAnswer = (questionId: string, value: string) => {
     const newAnswers = { ...answers, [questionId]: value };
     setAnswers(newAnswers);
-    
     if (currentStep < QUIZ_QUESTIONS.length - 1) {
       setTimeout(() => setCurrentStep(prev => prev + 1), 300);
     } else {
@@ -85,13 +117,8 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
   };
 
   const calculateResults = (finalAnswers: Record<string, string>) => {
-    // Clone niches and add an initial match score based on total points
-    let scoredNiches = NICHES.map(n => ({
-      niche: n,
-      matchScore: 50 // Base score
-    }));
+    let scoredNiches = NICHES.map(n => ({ niche: n, matchScore: 50 }));
 
-    // Q1: Skill
     scoredNiches.forEach(sn => {
       const { id } = sn.niche;
       if (finalAnswers.q1 === "writing" && (id === 1 || id === 2)) sn.matchScore += 20;
@@ -101,7 +128,6 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
       if (finalAnswers.q1 === "research" && (id === 4 || id === 8)) sn.matchScore += 20;
     });
 
-    // Q2: Tech comfort
     scoredNiches.forEach(sn => {
       const { id } = sn.niche;
       if (finalAnswers.q2 === "high" && (id === 7 || id === 10)) sn.matchScore += 10;
@@ -111,35 +137,26 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
       }
     });
 
-    // Q3: Income goal
     scoredNiches.forEach(sn => {
       const { id } = sn.niche;
       if (finalAnswers.q3 === "high" && (id === 1 || id === 7 || id === 9)) sn.matchScore += 10;
       if (finalAnswers.q3 === "low" && (id === 3 || id === 8 || id === 6)) sn.matchScore += 10;
     });
 
-    // Q4: Client finding
     scoredNiches.forEach(sn => {
       const { id } = sn.niche;
       if (finalAnswers.q4 === "cold" && (id === 1 || id === 9)) sn.matchScore += 10;
       if (finalAnswers.q4 === "platforms" && (id === 5 || id === 6)) sn.matchScore += 10;
     });
 
-    // Q5: Timeline
     scoredNiches.forEach(sn => {
       const { launchDays } = sn.niche;
       if (finalAnswers.q5 === "immediate" && launchDays <= 2) sn.matchScore += 25;
       if (finalAnswers.q5 === "week" && launchDays <= 7) sn.matchScore += 10;
     });
 
-    // Normalize and sort
     scoredNiches.sort((a, b) => b.matchScore - a.matchScore);
-    
-    // Cap max score to 99 for realism
-    scoredNiches = scoredNiches.map(sn => ({
-      ...sn,
-      matchScore: Math.min(99, sn.matchScore + 20) // bump up a bit for visual
-    }));
+    scoredNiches = scoredNiches.map(sn => ({ ...sn, matchScore: Math.min(99, sn.matchScore + 20) }));
 
     setTimeout(() => {
       setRecommendedNiches(scoredNiches.slice(0, 3));
@@ -152,9 +169,10 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
     setCurrentStep(0);
     setIsComplete(false);
     setRecommendedNiches([]);
+    if (typeof window !== "undefined") window.location.hash = "";
   };
 
-  const handleExportPDF = async () => {
+  const handleExportPDF = () => {
     if (!recommendedNiches.length) return;
     setIsExporting(true);
     try {
@@ -163,6 +181,16 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
     } finally {
       setIsExporting(false);
     }
+  };
+
+  const handleCopyLink = () => {
+    if (!Object.keys(answers).length) return;
+    const encoded = encodeAnswers(answers);
+    const url = `${window.location.origin}${window.location.pathname}#quiz=${encoded}`;
+    navigator.clipboard.writeText(url).then(() => {
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2500);
+    });
   };
 
   return (
@@ -177,9 +205,9 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
           <div className="w-full max-w-md mx-auto">
             <div className="flex justify-between font-mono text-xs text-muted-foreground mb-2">
               <span>Question {currentStep + 1} of {QUIZ_QUESTIONS.length}</span>
-              <span>{Math.round(((currentStep) / QUIZ_QUESTIONS.length) * 100)}%</span>
+              <span>{Math.round((currentStep / QUIZ_QUESTIONS.length) * 100)}%</span>
             </div>
-            <Progress value={((currentStep) / QUIZ_QUESTIONS.length) * 100} className="h-1.5" />
+            <Progress value={(currentStep / QUIZ_QUESTIONS.length) * 100} className="h-1.5" />
           </div>
 
           <div className="mt-12 w-full max-w-2xl mx-auto relative min-h-[400px]">
@@ -225,17 +253,17 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
             </div>
             <h2 className="text-3xl font-display font-bold tracking-tight text-foreground">Analysis Complete</h2>
             <p className="text-muted-foreground font-mono text-sm max-w-xl mx-auto">
-              Based on your skills, income goals, and timeline, we've identified the highest-probability niches for your success.
+              Based on your skills, income goals, and timeline, we have identified the highest-probability niches for your success.
             </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4">
             {recommendedNiches.map((rec, idx) => (
-              <Card 
-                key={rec.niche.id} 
+              <Card
+                key={rec.niche.id}
                 className={`relative overflow-hidden transition-all duration-300 ${
-                  idx === 0 
-                    ? "lg:col-span-3 border-primary/50 shadow-xl shadow-primary/10 bg-card/80" 
+                  idx === 0
+                    ? "lg:col-span-3 border-primary/50 shadow-xl shadow-primary/10 bg-card/80"
                     : "border-border/40 bg-card/40"
                 }`}
               >
@@ -253,13 +281,11 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
                         <span className="text-[10px] text-muted-foreground uppercase font-mono tracking-wider">Fit</span>
                       </div>
                     </div>
-                    
+
                     <h3 className={`${idx === 0 ? "text-3xl" : "text-xl"} font-bold font-display mb-2 text-foreground`}>
                       {rec.niche.name}
                     </h3>
-                    <p className="text-sm text-muted-foreground mb-6 line-clamp-2">
-                      {rec.niche.overview}
-                    </p>
+                    <p className="text-sm text-muted-foreground mb-6 line-clamp-2">{rec.niche.overview}</p>
 
                     {idx === 0 && (
                       <>
@@ -274,7 +300,7 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
                               </div>
                             ))}
                             <div className="text-center pt-2">
-                              <span className="text-xs text-muted-foreground font-mono">+ 4 more steps</span>
+                              <span className="text-xs text-muted-foreground font-mono">+ 4 more steps in Full Details</span>
                             </div>
                           </div>
                         </div>
@@ -282,8 +308,8 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
                     )}
 
                     <div className="mt-auto pt-4">
-                      <Button 
-                        variant={idx === 0 ? "default" : "secondary"} 
+                      <Button
+                        variant={idx === 0 ? "default" : "secondary"}
                         className="w-full font-mono text-xs tracking-wide"
                         onClick={() => onViewDeepDive(rec.niche.id)}
                         data-testid={`btn-view-${rec.niche.id}`}
@@ -297,7 +323,7 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
             ))}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-8">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-8">
             <Button
               onClick={handleExportPDF}
               disabled={isExporting}
@@ -305,16 +331,25 @@ export function LaunchRoadmapTab({ onViewDeepDive }: LaunchRoadmapTabProps) {
               data-testid="btn-export-pdf"
             >
               {isExporting ? (
-                <>
-                  <span className="mr-2 h-4 w-4 inline-block rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground animate-spin" />
-                  GENERATING PDF...
-                </>
+                <><span className="mr-2 h-4 w-4 inline-block rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground animate-spin" /> GENERATING...</>
               ) : (
-                <>
-                  <Download className="mr-2 h-4 w-4" /> EXPORT LAUNCH PLAN PDF
-                </>
+                <><Download className="mr-2 h-4 w-4" /> EXPORT LAUNCH PLAN PDF</>
               )}
             </Button>
+
+            <Button
+              variant="outline"
+              onClick={handleCopyLink}
+              className={`font-mono text-xs tracking-wide min-w-[160px] transition-colors ${linkCopied ? "border-emerald-500/50 text-emerald-500" : ""}`}
+              data-testid="btn-copy-link"
+            >
+              {linkCopied ? (
+                <><Check className="mr-2 h-4 w-4" /> LINK COPIED</>
+              ) : (
+                <><Link className="mr-2 h-4 w-4" /> SHARE RESULTS</>
+              )}
+            </Button>
+
             <Button variant="ghost" onClick={restart} className="text-muted-foreground hover:text-foreground font-mono text-xs" data-testid="btn-restart">
               <RotateCcw className="mr-2 h-4 w-4" /> RECALCULATE
             </Button>
